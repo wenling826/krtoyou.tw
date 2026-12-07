@@ -103,7 +103,7 @@ textarea {
 
 .mode-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
 
@@ -588,6 +588,18 @@ label {
     font-size: 18px;
   }
 }
+.phone-check {
+  flex-direction: row;
+  align-items: center;
+}
+
+.phone-check input {
+  width: auto;
+}
+
+[hidden] {
+  display: none;
+}
 </style>
 </head>
 
@@ -611,6 +623,12 @@ label {
         <div class="mode-icon">🍽️</div>
         <h2>韓國食物外送</h2>
         <p>餐點、服務費與付款報價</p>
+      </div>
+
+      <div class="mode-card" onclick="openQuote('phone')">
+        <div class="mode-icon">📞</div>
+        <h2>電話預約代訂</h2>
+        <p>店家預約、訂金與付款報價</p>
       </div>
 
       <div class="mode-card" onclick="openDeliveryInfo()">
@@ -681,7 +699,7 @@ label {
           >
         </div>
 
-        <div class="field full">
+        <div class="field full" id="quoteAddressField">
           <label>配送／收貨地址</label>
 
           <textarea
@@ -690,6 +708,17 @@ label {
           ></textarea>
         </div>
 
+      </div>
+    </div>
+
+    <div id="phoneCustomerCard" class="card" hidden>
+      <div class="card-title">客人聯絡資料</div>
+      <div id="phoneCustomer" class="grid">
+        <label class="field">聯絡方式 <input data-field="contact"></label>
+        <label class="field">預約代表人英文姓名 <input data-field="representative"></label>
+        <label class="field">韓國聯絡電話（選填） <input type="tel" data-field="koreanPhone"></label>
+        <label class="field phone-check"><input type="checkbox" data-field="interpreter"> 有口譯人員陪同</label>
+        <label class="field full">其他備註 <textarea data-field="notes"></textarea></label>
       </div>
     </div>
 
@@ -825,13 +854,63 @@ label {
 
     </div>
 
+    <div id="phoneSection" class="card" hidden>
+      <div class="card-title">📞 店家預約資料</div>
+      <div id="phoneOrders"></div>
+      <button type="button" class="add-btn" onclick="addPhoneOrder()">＋ 新增店家</button>
+    </div>
+
+    <div id="phonePaymentSection" class="card" hidden>
+      <div class="card-title">付款與保證金管理</div>
+      <div id="phonePayments" class="grid">
+        <label class="field phone-check"><input type="checkbox" data-field="group"> 多人團體預約</label>
+        <label class="field">手動保證金（NT$）
+          <input type="number" min="0" data-field="override" placeholder="留空自動判斷，0 為免收">
+        </label>
+        <label class="field">保證金狀態
+          <select data-field="guaranteeStatus">
+            <option value="na">不適用</option>
+            <option value="unpaid">尚未收取</option>
+            <option value="paid">已收取</option>
+            <option value="waiting">待確認到店</option>
+            <option value="refunded">已退還</option>
+            <option value="retained">不予退還</option>
+          </select>
+        </label>
+        <label class="field">付款狀態
+          <select data-field="paymentStatus">
+            <option>尚未付款</option>
+            <option>已付款</option>
+            <option>待補款</option>
+            <option>待退款</option>
+            <option>已部分退款</option>
+            <option>已全額退款</option>
+          </select>
+        </label>
+        <label class="field">累計已收金額（付款幣別）
+          <input type="number" min="0" data-field="received">
+        </label>
+        <label class="field">累計已退代訂服務費（付款幣別）
+          <input type="number" min="0" data-field="serviceRefunded">
+        </label>
+        <label class="field">累計已退保證金（付款幣別）
+          <input type="number" min="0" data-field="guaranteeRefunded">
+        </label>
+      </div>
+      <div id="phonePricingNote" class="fee-preview"></div>
+      <div class="actions">
+        <button type="button" class="primary" id="confirmPhonePayment" onclick="confirmPhonePayment()">確認收款並開始預約</button>
+        <button type="button" class="secondary" id="unlockPhonePricing" onclick="unlockPhonePricing()" hidden>解除原報價匯率與幣別</button>
+      </div>
+    </div>
+
     <div class="card">
 
       <div class="card-title">
         🧾 報價預覽
       </div>
 
-      <div class="summary">
+      <div class="summary" id="standardSummary">
 
         <div class="summary-line">
           <span>商品金額</span>
@@ -854,6 +933,17 @@ label {
         </div>
 
       </div>
+
+      <div class="summary" id="phoneSummary" hidden aria-live="polite"></div>
+      <label class="field" id="phoneNoticeField" hidden style="margin-top:12px">
+        通知類型
+        <select id="phoneNoticeType">
+          <option value="quote">預約前報價</option>
+          <option value="success">預約成功通知</option>
+          <option value="failure">預約失敗通知</option>
+          <option value="topup">補款通知</option>
+        </select>
+      </label>
 
       <div class="actions">
 
@@ -889,7 +979,7 @@ label {
   </div>
 
   <div class="mobile-total">
-    <span>目前總額</span>
+    <span id="mobileTotalLabel">目前總額</span>
     <strong id="mobileTotal">NT$0</strong>
   </div>
 
@@ -1192,14 +1282,26 @@ function updatePrefix() {
 }
 
 function openQuote(mode) {
+  const previousMode = currentMode;
+  if (previousMode === "phone" && mode !== "phone") leavePhoneQuote();
   currentMode = mode;
+  if (previousMode !== mode && [previousMode, mode].includes("phone")) resetQuoteOutput();
+  const isPhone = mode === "phone";
+  ["phoneCustomerCard", "phoneSection", "phonePaymentSection", "phoneSummary", "phoneNoticeField"].forEach(id => {
+    $(id).hidden = !isPhone;
+  });
+  $("quoteAddressField").hidden = isPhone;
+  $("standardSummary").hidden = isPhone;
+  if (isPhone && previousMode !== "phone") enterPhoneQuote();
+  $("mobileTotalLabel").textContent = "目前總額";
 
   showScreen("quoteScreen");
 
-  $("quoteTitle").textContent =
-    mode === "website"
-      ? "🛍️ 韓國網站代訂報價"
-      : "🍽️ 韓國食物外送代訂報價";
+  $("quoteTitle").textContent = {
+    website: "🛍️ 韓國網站代訂報價",
+    delivery: "🍽️ 韓國食物外送代訂報價",
+    phone: "📞 電話預約代訂報價"
+  }[mode];
 
   $("websiteSection").style.display =
     mode === "website" ? "block" : "none";
@@ -1221,7 +1323,7 @@ function openQuote(mode) {
     addDeliveryOrder();
   }
 
-  renumber();
+  if (!isPhone) renumber();
   updateSummary();
 }
 
@@ -1698,12 +1800,14 @@ function updateSummary() {
     return;
   }
 
+  if (currentMode === "phone") {
+    updatePhoneSummary();
+    return;
+  }
+
   const totalsData = totals();
 
-  const rate =
-    Number(
-      val("exchangeRate")
-    ) || 38;
+  const rate = quoteRate();
 
   const selectedPayment =
     payment();
@@ -1732,12 +1836,7 @@ function updateSummary() {
 
         if (fee.ntd !== null) {
           const converted =
-            Math.ceil(
-              (
-                productAmount +
-                shippingAmount
-              ) / rate
-            );
+            wonToTwd(productAmount + shippingAmount, rate);
 
           total +=
             converted +
@@ -1823,6 +1922,11 @@ function itemLines(card) {
 }
 
 function generateQuote() {
+  if (currentMode === "phone") {
+    generatePhoneQuote();
+    return;
+  }
+
   const date =
     val("orderDate").replaceAll("-", "");
 
@@ -1842,10 +1946,7 @@ function generateQuote() {
   const address =
     val("quoteAddress") || "未填寫";
 
-  const rate =
-    Number(
-      val("exchangeRate")
-    ) || 38;
+  const rate = quoteRate();
 
   const selectedPayment =
     payment();
@@ -1955,12 +2056,7 @@ ${address}
 
     } else if (selectedPayment === "NTD") {
       const converted =
-        Math.ceil(
-          (
-            productAmount +
-            shippingAmount
-          ) / rate
-        );
+        wonToTwd(productAmount + shippingAmount, rate);
 
       output +=
         `🇹🇼 換算金額：約 NT$${money(converted)}\n`;
@@ -2098,6 +2194,24 @@ function clearQuote() {
     return;
   }
 
+  if (currentMode === "phone") {
+    phoneDraft = null;
+    leavePhoneQuote();
+    $("phoneCustomer").querySelectorAll("[data-field]").forEach(input => {
+      if (input.type === "checkbox") input.checked = false;
+      else input.value = "";
+    });
+    $("phonePayments").querySelectorAll("[data-field]").forEach(input => {
+      if (input.type === "checkbox") input.checked = false;
+      else if (input.tagName === "SELECT") input.selectedIndex = 0;
+      else input.value = "";
+    });
+    $("phoneNoticeType").value = "quote";
+    resetQuoteOutput();
+    enterPhoneQuote();
+    return;
+  }
+
   [
     "customerName",
     "quoteAddress",
@@ -2127,6 +2241,485 @@ function clearQuote() {
   } else {
     addDeliveryOrder();
   }
+}
+
+const PHONE_FEES = {
+  pending: { NTD: 100, KRW: 4500 },
+  success: { NTD: 100, KRW: 4500 },
+  failed: { NTD: 30, KRW: 1350 },
+  unreachable: { NTD: 0, KRW: 0 }
+};
+const PHONE_GUARANTEE = { NTD: 1000, KRW: 45000 };
+const PHONE_DRAFT_KEY = "krtoyou.phone.v1";
+let phonePricing = null;
+let phonePaid = false;
+let phoneDraft = null;
+let otherQuoteFields = null;
+
+function quoteRate() {
+  return Number(val("exchangeRate")) || 38;
+}
+
+function wonToTwd(amount, rate) {
+  return Math.ceil(amount / rate);
+}
+
+function phoneAmount(value) {
+  return Math.max(0, Math.floor(Number(value) || 0));
+}
+
+function phoneMoney(amount, currency) {
+  return (currency === "KRW" ? "₩" : "NT$") + money(amount);
+}
+
+function calculatePhone(stores, pricing, order) {
+  const { currency, rate } = pricing;
+  const fees = { pending: 0, success: 0, failed: 0, unreachable: 0 };
+  let deposit = 0;
+  let restaurants = 0;
+  for (const store of stores) {
+    fees[store.result] += PHONE_FEES[store.result][currency];
+    if (store.type === "餐廳") restaurants += 1;
+    if (store.prepay) {
+      const requested = phoneAmount(store.deposit);
+      deposit += currency === "KRW" ? requested : wonToTwd(requested, rate);
+    }
+  }
+
+  const automatic = restaurants >= 3 || order.group;
+  const guarantee = order.override === ""
+    ? (automatic ? PHONE_GUARANTEE[currency] : 0)
+    : Math.ceil(phoneAmount(order.override) * PHONE_GUARANTEE[currency] / PHONE_GUARANTEE.NTD);
+  const allAttended = stores.length > 0 && stores.every(store => store.result === "success" && store.progress === "attended");
+  const guaranteeReleased = allAttended || order.guaranteeStatus === "refunded";
+  const service = fees.pending + fees.success + fees.failed;
+  const total = service + deposit + (guaranteeReleased ? 0 : guarantee);
+  const received = phoneAmount(order.received);
+  const serviceRefunded = phoneAmount(order.serviceRefunded);
+  const guaranteeRefunded = phoneAmount(order.guaranteeRefunded);
+  const netPaid = received - serviceRefunded - guaranteeRefunded;
+  const topUp = Math.max(0, total - netPaid);
+  const refund = Math.max(0, netPaid - total);
+  const guaranteeRefundDue = guaranteeReleased ? Math.min(refund, Math.max(0, guarantee - guaranteeRefunded)) : 0;
+  const serviceAdjustment = stores.filter(store => store.result === "failed").length *
+    (PHONE_FEES.pending[currency] - PHONE_FEES.failed[currency]);
+  const unreachableAdjustment = stores.filter(store => store.result === "unreachable").length * PHONE_FEES.pending[currency];
+  const serviceRefundDue = Math.min(refund - guaranteeRefundDue,
+    Math.max(0, serviceAdjustment + unreachableAdjustment - serviceRefunded));
+  return { fees, deposit, guarantee, allAttended, total, received, serviceRefunded, guaranteeRefunded, topUp, refund, guaranteeRefundDue, serviceRefundDue };
+}
+
+function phoneField(name, label, type = "text", options = []) {
+  let control;
+  if (type === "select") {
+    control = `<select data-field="${name}">${options.map(([value, text]) =>
+      `<option value="${value}">${text}</option>`).join("")}</select>`;
+  } else if (type === "textarea") {
+    control = `<textarea data-field="${name}"></textarea>`;
+  } else {
+    const bounds = type === "number" ? (name === "people" ? ' min="1"' : ' min="0"') : "";
+    control = `<input data-field="${name}" type="${type}"${bounds}>`;
+  }
+  return `<label class="field${type === "textarea" ? " full" : ""}">${label}${control}</label>`;
+}
+
+function readPhoneFields(root) {
+  return Object.fromEntries([...root.querySelectorAll("[data-field]")].map(input =>
+    [input.dataset.field, input.type === "checkbox" ? input.checked : input.value.trim()]));
+}
+
+function writePhoneFields(root, values) {
+  root.querySelectorAll("[data-field]").forEach(input => {
+    const value = values[input.dataset.field];
+    if (value === undefined) return;
+    if (input.type === "checkbox") input.checked = value;
+    else input.value = value;
+  });
+}
+
+function phoneStores() {
+  return [...$("phoneOrders").children];
+}
+
+function addPhoneOrder(values = {}, restoring = false) {
+  const card = document.createElement("div");
+  card.className = "order-card";
+  card.dataset.paymentCleared = values.paymentCleared ? "true" : "false";
+  card.innerHTML = `
+    <div class="order-header">
+      <div class="order-title"></div>
+      <button class="remove-btn" type="button" onclick="removePhoneOrder(this)">刪除</button>
+    </div>
+    <div class="grid">
+      ${phoneField("type", "預約類型", "select", [
+        ["餐廳", "餐廳"], ["命理／算命", "命理／算命"], ["美容／美髮", "美容／美髮"], ["其他", "其他店家"]
+      ])}
+      ${phoneField("name", "店家名稱")}
+      ${phoneField("koreanName", "店家韓文名稱（選填）")}
+      ${phoneField("address", "店家地址")}
+      ${phoneField("link", "NAVER Map 或其他店家連結", "url")}
+      ${phoneField("tel", "店家電話", "tel")}
+      ${phoneField("date", "希望預約日期", "date")}
+      ${phoneField("time", "希望預約時間（韓國時間）", "time")}
+      ${phoneField("alternatives", "其他可接受時段")}
+      ${phoneField("people", "預約人數", "number")}
+      ${phoneField("representative", "預約人姓名（選填）")}
+      ${phoneField("item", "預約項目或服務內容")}
+      ${phoneField("request", "特殊需求", "textarea")}
+      ${phoneField("result", "預約結果", "select", [
+        ["pending", "尚未聯繫／等待確認"], ["success", "預約成功"], ["failed", "預約失敗（電話已接通）"],
+        ["unreachable", "預約失敗（電話未接通）"]
+      ])}
+      ${phoneField("progress", "預約進度", "select", [
+        ["", "依預約結果顯示"], ["contacting", "聯繫中"], ["canceled", "已取消"], ["attended", "已確認到店"]
+      ])}
+      ${phoneField("confirmedDate", "實際確認日期", "date")}
+      ${phoneField("confirmedTime", "實際確認時間（韓國時間）", "time")}
+      ${phoneField("reply", "店家回覆、失敗原因及注意事項", "textarea")}
+      ${phoneField("storeTotal", "店家服務總金額（KRW）", "number")}
+      <label class="field phone-check"><input type="checkbox" data-field="prepay"> 需要預付店家訂金</label>
+      ${phoneField("deposit", "店家要求預付金額（KRW）", "number")}
+      ${phoneField("storePaid", "已支付店家金額（KRW）", "number")}
+      ${phoneField("storePayment", "店家付款狀態", "select", [
+        ["", "未設定"], ["未付款", "未付款"], ["已部分付款", "已部分付款"], ["已付款", "已付款"], ["已退款", "已退款"]
+      ])}
+    </div>
+    <div class="fee-preview"></div>`;
+  writePhoneFields(card, { deposit: "0", ...values });
+  $("phoneOrders").appendChild(card);
+  if (!restoring) {
+    resetQuoteOutput();
+    updateSummary();
+  }
+}
+
+function removePhoneOrder(button) {
+  const card = button.closest(".order-card");
+  if (card.dataset.paymentCleared === "true") return;
+  card.remove();
+  resetQuoteOutput();
+  updateSummary();
+}
+
+function phoneQuoteFields() {
+  return {
+    currency: payment(),
+    rate: val("exchangeRate"),
+    customer: val("customerName"),
+    date: val("orderDate"),
+    suffix: val("orderSuffix")
+  };
+}
+
+function applyPhoneQuoteFields(fields) {
+  $("customerName").value = fields.customer;
+  $("orderDate").value = fields.date;
+  $("orderSuffix").value = fields.suffix;
+  $("exchangeRate").value = fields.rate;
+  $("payKRW").checked = fields.currency === "KRW";
+  $("payNTD").checked = fields.currency !== "KRW";
+  updatePrefix();
+}
+
+function setPhonePricing(pricing) {
+  phonePricing = pricing;
+  if (pricing) {
+    $("exchangeRate").value = pricing.rate;
+    $("payKRW").checked = pricing.currency === "KRW";
+    $("payNTD").checked = pricing.currency === "NTD";
+  }
+  ["exchangeRate", "payNTD", "payKRW"].forEach(id => {
+    $(id).disabled = Boolean(pricing);
+  });
+}
+
+function enterPhoneQuote() {
+  const defaults = { customer: "", date: today(), suffix: "", rate: String(quoteRate()), currency: payment() };
+  otherQuoteFields = phoneQuoteFields();
+  const draft = phoneDraft || {};
+  applyPhoneQuoteFields({ ...defaults, ...draft.header });
+  setPhonePricing(draft.pricing || null);
+  phonePaid = Boolean(draft.paid);
+  writePhoneFields($("phoneCustomer"), draft.customer || {});
+  writePhoneFields($("phonePayments"), draft.order || {});
+  const stores = draft.stores || [{}];
+  stores.forEach(store => addPhoneOrder(store, true));
+  updateSummary();
+}
+
+function leavePhoneQuote() {
+  applyPhoneQuoteFields(otherQuoteFields);
+  setPhonePricing(null);
+  phonePaid = false;
+  $("phoneOrders").replaceChildren();
+}
+
+function phoneState() {
+  const order = readPhoneFields($("phonePayments"));
+  const stores = phoneStores().map(card => ({
+    ...readPhoneFields(card),
+    paymentCleared: card.dataset.paymentCleared === "true"
+  }));
+  const pricing = phonePricing || { currency: payment(), rate: Math.max(1, quoteRate()) };
+  return { order, stores, pricing, bill: calculatePhone(stores, pricing, order) };
+}
+
+function savePhoneDraft(state) {
+  phoneDraft = {
+    header: phoneQuoteFields(),
+    pricing: phonePricing,
+    paid: phonePaid,
+    customer: readPhoneFields($("phoneCustomer")),
+    order: state.order,
+    stores: state.stores
+  };
+  try {
+    sessionStorage.setItem(PHONE_DRAFT_KEY, JSON.stringify(phoneDraft));
+  } catch {
+    // The active form still holds the draft.
+  }
+}
+
+function updatePhoneSummary() {
+  const cards = phoneStores();
+  cards.forEach(card => {
+    const result = card.querySelector('[data-field="result"]');
+    const progress = card.querySelector('[data-field="progress"]');
+    const cleared = card.dataset.paymentCleared === "true";
+    result.disabled = !cleared;
+    progress.disabled = !cleared;
+    progress.querySelector('[value="attended"]').disabled = result.value !== "success";
+    progress.querySelector('[value="contacting"]').disabled = result.value !== "pending";
+    if (progress.selectedOptions[0].disabled) progress.value = "";
+    card.querySelector(".remove-btn").disabled = cleared;
+  });
+  const state = phoneState();
+  const { stores, order, pricing, bill } = state;
+  const { currency, rate } = pricing;
+  const format = amount => phoneMoney(amount, currency);
+  cards.forEach((card, index) => {
+    const store = stores[index];
+    const result = card.querySelector('[data-field="result"]');
+    const progress = card.querySelector('[data-field="progress"]');
+    const status = !store.paymentCleared ? "等待付款" : progress.value ? progress.selectedOptions[0].text :
+      store.result === "pending" ? "待聯繫店家" : result.selectedOptions[0].text;
+    const remaining = Math.max(0, phoneAmount(store.storeTotal) - phoneAmount(store.storePaid));
+    const converted = wonToTwd(store.prepay ? phoneAmount(store.deposit) : 0, rate);
+    card.querySelector(".order-title").textContent = `📞 店家 ${index + 1}`;
+    card.querySelector(".fee-preview").textContent =
+      `${status}｜${store.result === "pending" ? "預估費用" : "代訂服務費"} ${format(PHONE_FEES[store.result][currency])}｜` +
+      `店家訂金換算 ${phoneMoney(converted, "NTD")}（匯率 ${money(rate)}）｜現場剩餘應付 ${phoneMoney(remaining, "KRW")}`;
+  });
+
+  const guaranteeStatus = $("phonePayments").querySelector('[data-field="guaranteeStatus"]');
+  guaranteeStatus.disabled = !bill.guarantee;
+  if (!bill.guarantee) guaranteeStatus.value = "na";
+  else if (order.guaranteeStatus === "na") guaranteeStatus.value = "unpaid";
+
+  const hasEstimate = stores.some(store => store.result === "pending");
+  const totalLabel = hasEstimate ? "本次預估應收總額" : "本次應收總額";
+  const rows = [
+    ["預估代訂服務費", bill.fees.pending, true],
+    ["預約服務費", bill.fees.success],
+    ["預約失敗工本費", bill.fees.failed],
+    ["店家代付款項", bill.deposit, true],
+    [order.guaranteeStatus === "retained" ? "不予退還的預約保證金" : "可退還預約保證金",
+      bill.allAttended || order.guaranteeStatus === "refunded" ? 0 : bill.guarantee, true],
+    [totalLabel, bill.total],
+    ["已收金額", bill.received],
+    ["尚需補繳金額", bill.topUp],
+    [hasEstimate ? "目前預估應退款" : "應退還金額", bill.refund],
+    ["其中應退代訂服務費", bill.serviceRefundDue, true],
+    ["其中應退保證金", bill.guaranteeRefundDue, true],
+    ["已退服務費", bill.serviceRefunded, true],
+    ["已退保證金", bill.guaranteeRefunded, true]
+  ];
+  $("phoneSummary").innerHTML = rows.filter(([, value, optional]) => value || !optional)
+    .map(([label, value]) => `<div class="summary-line${label === totalLabel ? " summary-total" : ""}"><span>${label}</span><strong>${format(value)}</strong></div>`)
+    .join("");
+  $("mobileTotal").textContent = format(bill.total);
+  $("mobileTotalLabel").textContent = hasEstimate ? "預估總額" : "目前總額";
+  const awaitingPayment = stores.some(store => !store.paymentCleared);
+  const confirmPayment = $("confirmPhonePayment");
+  confirmPayment.disabled = !awaitingPayment || bill.topUp > 0 ||
+    bill.serviceRefunded + bill.guaranteeRefunded > bill.received;
+  confirmPayment.textContent = !phonePaid ? "確認收款並開始預約" :
+    awaitingPayment ? "確認新增店家已收款" : "已確認預約收款";
+  $("unlockPhonePricing").hidden = !phonePricing || phonePaid || bill.received > 0;
+  $("phonePricingNote").textContent = phonePricing ? `原報價匯率：₩${money(rate)}／NT$1` : "首次產生報價時會保留付款幣別與匯率";
+  if (bill.guarantee && bill.allAttended && guaranteeStatus.value !== "refunded") {
+    $("phonePricingNote").textContent += "｜已確認全部到店，可全額退還保證金";
+  }
+  if (bill.serviceRefunded + bill.guaranteeRefunded > bill.received) {
+    $("phonePricingNote").textContent += "｜請確認退款紀錄，累計退款金額高於已收金額";
+  }
+  if (guaranteeStatus.value === "refunded" && bill.guaranteeRefunded < bill.guarantee) {
+    $("phonePricingNote").textContent += "｜請填寫實際已退保證金金額";
+  }
+  savePhoneDraft(phoneState());
+}
+
+function confirmPhonePayment() {
+  if ($("confirmPhonePayment").disabled) return;
+  const { pricing } = phoneState();
+  setPhonePricing(pricing);
+  phonePaid = true;
+  phoneStores().forEach(card => {
+    card.dataset.paymentCleared = "true";
+  });
+  const fields = $("phonePayments");
+  fields.querySelector('[data-field="paymentStatus"]').value = "已付款";
+  const guaranteeStatus = fields.querySelector('[data-field="guaranteeStatus"]');
+  if (guaranteeStatus.value === "unpaid") guaranteeStatus.value = "paid";
+  resetQuoteOutput();
+  updateSummary();
+}
+
+function unlockPhonePricing() {
+  if ($("unlockPhonePricing").hidden) return;
+  setPhonePricing(null);
+  resetQuoteOutput();
+  updateSummary();
+}
+
+function phoneNotice(type, state, customer) {
+  const { stores, pricing, bill } = state;
+  const { currency, rate } = pricing;
+  const format = amount => phoneMoney(amount, currency);
+  const line = (label, value) => value ? `・${label}：${value}` : "";
+  const amountLine = (label, value) => line(label, value ? format(value) : "");
+  const block = (title, lines) => [title, ...lines.filter(Boolean)].join("\n");
+  const name = store => [store.name, store.koreanName].filter(Boolean).join("／");
+  const info = (store, confirmed) => [
+    line("店家名稱", name(store)),
+    confirmed && line("店家地址", store.address),
+    line(confirmed ? "預約日期" : "希望預約日期", confirmed ? store.confirmedDate : store.date),
+    line(confirmed ? "預約時間（韓國時間）" : "希望預約時間（韓國時間）", confirmed ? store.confirmedTime : store.time),
+    line("預約人數", store.people),
+    line("預約代表人", store.representative || customer.representative),
+    line("聯絡電話", confirmed ? store.tel : customer.koreanPhone || customer.contact)
+  ];
+  const storeBlocks = (list, render) => list.map((store, index) =>
+    block(list.length > 1 ? `【預約資訊 ${index + 1}】` : "【預約資訊】", render(store))).join("\n\n");
+  const paymentInfo = block("【付款資訊】", [
+    currency === "NTD" && bill.deposit ? `結算匯率：₩${money(rate)}＝NT$1` : "",
+    PAYMENT_INFO[currency]
+  ]);
+  const paymentEnding = "完成付款後，再麻煩您提供匯款明細，以便確認款項，謝謝！";
+  const sections = [];
+  if (type === "quote") {
+    if (!stores.length) return "";
+    sections.push(
+      "您好～以下為本次電話預約代訂報價：",
+      storeBlocks(stores, store => info(store, false)),
+      block("【費用明細】", [
+        amountLine("預收代訂服務費（預估）", bill.fees.pending),
+        amountLine("代訂服務費", bill.fees.success),
+        amountLine("預約失敗工本費", bill.fees.failed),
+        amountLine("店家預付訂金", bill.deposit),
+        amountLine("預約保證金", bill.allAttended ? 0 :
+          state.order.guaranteeStatus === "refunded" ? 0 : bill.guarantee),
+        line(stores.some(store => store.result === "pending") ? "本次應付總金額（含預收費用）" : "本次應付總金額", format(bill.total))
+      ]),
+      block("【電話預約收費說明】", [
+        `・成功預約：${format(PHONE_FEES.success[currency])}／間`,
+        `・電話已接通，但未能成功預約：酌收 ${format(PHONE_FEES.failed[currency])}／間工本費`,
+        "・電話未接通：不收費"
+      ]),
+      "本服務採預付款制，確認收到款項後將協助進行預約。若未能成功預約，將依實際聯繫結果退還代訂服務費差額。",
+      paymentInfo,
+      paymentEnding
+    );
+    if (bill.guarantee && !bill.allAttended && state.order.guaranteeStatus !== "refunded") {
+      sections.push(block("【預約保證金說明】", [
+        "預約三間以上餐廳或多人團體預約時，適用預約保證金。",
+        `本次保證金為 ${format(bill.guarantee)}，待確認皆有依約到店後可全額退還。如需取消或變更，請提前通知，保證金依實際情況處理。`
+      ]));
+    }
+  } else if (type === "success") {
+    const succeeded = stores.filter(store => store.result === "success" && store.progress !== "canceled");
+    if (!succeeded.length) return "";
+    sections.push("您好～已為您完成以下預約！");
+    succeeded.forEach((store, index) => {
+      const remaining = Math.max(0, phoneAmount(store.storeTotal) - phoneAmount(store.storePaid));
+      sections.push(
+        block(succeeded.length > 1 ? `【預約資訊 ${index + 1}】` : "【預約資訊】", info(store, true)),
+        block("【費用資訊】", [
+          amountLine("代訂服務費", PHONE_FEES.success[currency]),
+          store.storeTotal && line("店家服務總金額", phoneMoney(phoneAmount(store.storeTotal), "KRW")),
+          phoneAmount(store.storePaid) > 0 && line("已支付店家訂金", phoneMoney(phoneAmount(store.storePaid), "KRW")),
+          store.storeTotal && line("現場剩餘應付金額", phoneMoney(remaining, "KRW"))
+        ])
+      );
+      if (store.reply) sections.push(block("【店家回覆】", [store.reply]));
+    });
+    sections.push(block("【注意事項】", ["請依預約時間準時到店，如需取消或變更預約，請提前通知我們。"]));
+  } else if (type === "failure") {
+    const failed = stores.filter(store => ["failed", "unreachable"].includes(store.result));
+    if (!failed.length) return "";
+    const fees = bill.fees.failed;
+    const prepaid = failed.length * PHONE_FEES.pending[currency];
+    sections.push(
+      "您好～以下店家未能完成預約：",
+      storeBlocks(failed, store => [
+        line("店家名稱", name(store)),
+        line("預約日期", store.date),
+        line("預約失敗原因", store.reply || (store.result === "unreachable" ? "電話未接通" : "電話已接通，未能完成預約"))
+      ]),
+      block("【費用明細】", [
+        line("上述店家已預收服務費", format(prepaid)),
+        line("上述店家工本費", format(fees)),
+        line("上述店家服務費退款差額", format(prepaid - fees)),
+        amountLine("全單已退服務費", bill.serviceRefunded),
+        line("目前應退款（代訂服務費）", format(bill.serviceRefundDue))
+      ])
+    );
+  } else if (type === "topup") {
+    if (!bill.received || !bill.topUp || bill.serviceRefunded + bill.guaranteeRefunded > bill.received) return "";
+    sections.push(
+      "您好～以下為本次電話預約代訂補款資訊：",
+      storeBlocks(stores.filter(store => store.prepay && phoneAmount(store.deposit)), store => [
+        line("店家名稱", name(store)),
+        line("店家要求預付金額", phoneMoney(phoneAmount(store.deposit), "KRW"))
+      ]),
+      block("【補款明細】", [
+        amountLine("店家代付款項", bill.deposit),
+        amountLine("已收金額", bill.received),
+        line("尚需補繳金額", format(bill.topUp))
+      ]),
+      paymentInfo,
+      paymentEnding
+    );
+  }
+  return sections.filter(Boolean).join("\n\n");
+}
+
+function generatePhoneQuote() {
+  const state = phoneState();
+  const type = val("phoneNoticeType");
+  const output = phoneNotice(type, state, readPhoneFields($("phoneCustomer")));
+  if (!output) {
+    resetQuoteOutput();
+    toast({
+      quote: "請先新增店家",
+      success: "目前沒有已成功且未取消的預約",
+      failure: "目前沒有預約失敗的店家",
+      topup: "請確認已收與已退款金額，以及是否有待補款項"
+    }[type]);
+    return;
+  }
+  if (!phonePricing && (type === "quote" || type === "topup")) {
+    setPhonePricing(state.pricing);
+  }
+  $("quoteOutput").textContent = output;
+  $("quoteOutput").style.display = "block";
+  $("copyQuoteBtn").style.display = "block";
+  updateSummary();
+}
+
+function resetQuoteOutput() {
+  $("quoteOutput").style.display = "none";
+  $("copyQuoteBtn").style.display = "none";
 }
 
 function diUnit(text, suffix) {
@@ -2432,6 +3025,21 @@ document
       updateSummary
     );
   });
+try {
+  phoneDraft = JSON.parse(sessionStorage.getItem(PHONE_DRAFT_KEY));
+} catch {
+  // The phone draft is still kept while the page is open.
+}
+
+$("quoteScreen").addEventListener("input", event => {
+  if (currentMode !== "phone") return;
+  const input = event.target;
+  if (input.dataset.field === "deposit" && phoneAmount(input.value)) {
+    input.closest(".order-card").querySelector('[data-field="prepay"]').checked = true;
+  }
+  resetQuoteOutput();
+  updateSummary();
+});
 </script>
 <script src="address-assistant.js"></script>
 <script src="delivery-output.js"></script>
