@@ -600,6 +600,50 @@ label {
 [hidden] {
   display: none;
 }
+.quick-copy {
+  max-width: 680px;
+}
+
+.quick-copy-launch {
+  margin-top: 18px;
+}
+
+.quick-copy-tabs,
+.quick-copy-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.quick-copy-tabs {
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f4f4f4;
+}
+
+.quick-copy-tabs button[aria-pressed="true"] {
+  background: #222;
+  color: #fff;
+}
+
+.quick-preview,
+.quick-copy-actions {
+  margin-top: 12px;
+}
+
+.quick-preview textarea {
+  min-height: 112px;
+  height: 132px;
+  resize: vertical;
+}
+
+.quick-copy-actions {
+  flex-wrap: wrap;
+}
+
+#quickCopyButton {
+  flex-basis: 142px;
+}
 </style>
 </head>
 
@@ -637,6 +681,49 @@ label {
         <p>整理 배민 地址與韓文 요청사항</p>
       </div>
 
+    </div>
+    <button class="secondary quick-copy-launch" type="button" onclick="showScreen('quickCopyScreen')">
+      📋 常用文案・歡迎詞與推薦菜單
+    </button>
+  </div>
+</section>
+
+<section id="quickCopyScreen" class="screen">
+  <div class="container quick-copy">
+    <div class="top-header">
+      <h1>常用文案</h1>
+      <button class="back-btn" type="button" onclick="goHome()">← 返回工具首頁</button>
+    </div>
+
+    <div class="card">
+      <div class="quick-copy-tabs" role="group" aria-label="文案類型">
+        <button class="secondary" type="button" aria-pressed="true" id="quickWelcomeTab">歡迎詞</button>
+        <button class="secondary" type="button" aria-pressed="false" id="quickMenuTab">推薦菜單</button>
+      </div>
+
+      <label class="field" id="quickWelcomeFields">選擇歡迎詞
+        <select id="quickWelcomeSelect"></select>
+      </label>
+
+      <div class="grid" id="quickMenuFields" hidden>
+        <label class="field">選擇菜單
+          <select id="quickMenuSelect"></select>
+        </label>
+        <label class="field">餐廳或菜單名稱
+          <input id="quickMenuTitle" placeholder="例如：炸雞推薦">
+        </label>
+      </div>
+
+      <label class="field quick-preview">文字預覽
+        <textarea id="quickCopyBody" rows="5" spellcheck="false"></textarea>
+      </label>
+
+      <div class="quick-copy-actions">
+        <button class="primary" type="button" id="quickCopyButton">📋 複製歡迎詞</button>
+        <button class="secondary" type="button" id="quickSaveMenu" hidden>儲存菜單</button>
+        <button class="danger" type="button" id="quickDeleteMenu" hidden>刪除</button>
+      </div>
+      <p class="hint" id="quickMenuHelp" hidden>已儲存的菜單可在這個瀏覽器重複使用。</p>
     </div>
   </div>
 </section>
@@ -2160,6 +2247,7 @@ ${PAYMENT_INFO[selectedPayment]}
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
+    return true;
 
   } catch (error) {
     const textarea =
@@ -2171,9 +2259,13 @@ async function copyText(text) {
 
     textarea.select();
 
-    document.execCommand("copy");
-
-    textarea.remove();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      textarea.remove();
+    }
   }
 }
 
@@ -3040,6 +3132,212 @@ $("quoteScreen").addEventListener("input", event => {
   resetQuoteOutput();
   updateSummary();
 });
+const WELCOME_TEXTS = [
+  {
+    id: "general",
+    emoji: "❓",
+    title: "不知道要問什麼",
+    body: `您好～謝謝您私訊 KRTOYOU 🤍
+
+我們目前有提供以下韓國代訂服務：
+
+🇰🇷 韓國外送代訂｜배달의민족・Coupang Eats・요기요
+🛍️ 韓國網站代訂｜韓國購物網站／品牌官網／購物平台
+📞 韓國電話預約代訂｜餐廳、美容美髮等店家
+
+想請問您這次需要的是哪一種服務呢？`,
+  },
+  {
+    id: "food",
+    emoji: "🛵",
+    title: "外送食物",
+    body: `您好～謝謝您私訊 KRTOYOU 🤍
+
+如果是韓國外送代訂，服務費如下：
+
+* 訂單金額 0～30,000 KRW → NT$100／₩4,500
+* 訂單金額 30,001～60,000 KRW → NT$150／₩6,500
+* 訂單金額 60,001 KRW 以上 → NT$200／₩8,500
+* 多店訂購／特殊需求 → 另行報價
+
+※ 餐點費用及韓國境內外送費另計
+※ 餐點費用實際金額依當日匯率換算
+
+若方便的話，可以直接提供：
+
+① 想訂購的餐廳／餐點
+② 外送地址（包含房號/1樓門口是否有密碼）
+③ 希望送達的時間
+④ 會用台幣還是韓幣轉帳
+⑤ 幾位用餐？（訂單時會備註需要幾份餐具）
+
+我們確認後會再提供完整金額給您 🤍`,
+  },
+  {
+    id: "website",
+    emoji: "🛍️",
+    title: "代訂網站",
+    body: `您好～謝謝您私訊 KRTOYOU 🤍
+
+沒問題～我們有提供韓國網站商品代訂服務 🇰🇷🤍
+想請問您預計購買哪個網站／品牌的商品呢？
+可以先提供以下資訊：
+① 網站或商品連結
+② 想購買的商品／規格／數量
+③ 韓國收件地址（如已有集運地址，也可以直接提供）
+我們會先協助確認商品是否可以代訂，再依照訂單金額提供完整報價！
+🇰🇷 韓國網站代訂服務費
+▸ ₩50,000 以下｜NT$100／₩4,500
+▸ ₩50,001～100,000｜NT$150／₩6,500
+▸ ₩100,001～200,000｜NT$250／₩10,500
+▸ ₩200,001～300,000｜NT$300／₩13,000
+📌 代訂注意事項
+・單筆訂單金額上限為 ₩300,000
+・商品費用及韓國境內運費另計
+・台幣報價依當日匯率換算
+・確認報價並完成付款後才會進行下單
+・不同網站／不同結帳訂單，服務費分開計算
+・不包含集運回台服務，需自行提供韓國收件地址
+・特殊商品、人工聯繫及訂單修改等服務另行報價
+・超過訂單金額上限，需事先確認是否承接
+如果有想購買的商品，也可以直接把連結傳給我們，我們會先幫您確認是否能夠代訂及實際費用喔！🤍`,
+  },
+  {
+    id: "reservation",
+    emoji: "📅",
+    title: "餐廳預約",
+    body: `您好～我們提供韓國餐廳電話預約代訂服務 🇰🇷
+
+如需協助訂位，請提供以下資訊：
+
+① 餐廳名稱／連結
+② 希望訂位的日期
+③ 希望訂位的時間
+④ 用餐人數
+⑤ 訂位人姓名
+⑥ 其他特殊需求（如有）
+
+每間餐廳預收 NT$100／₩4,500，確認收款後開始聯繫。
+・成功預約：收取預收服務費。
+・電話接通但未能訂位：收 NT$30／₩1,350，退還差額。
+・電話未接通且未完成預約：全額退還服務費。
+
+同一筆需求預約三間以上餐廳，或屬多人團體預約時，另收可退還的保證金 NT$1,000／₩45,000。待確認皆依約到店後全額退還。
+
+※ 餐廳如有訂金、預付餐費等費用，需另外支付
+※ 實際座位及訂位規則皆以餐廳規定為準`,
+  },
+  {
+    id: "custom",
+    emoji: "✏️",
+    title: "客製化（只有第一句）",
+    body: `您好～謝謝您私訊 KRTOYOU 🤍`,
+  },
+];
+
+const QUICK_MENU_KEY = "krtoyou_menus_v1";
+let quickCopyMode = "welcome";
+let quickMenus = [];
+
+try {
+  const storedMenus = JSON.parse(localStorage.getItem(QUICK_MENU_KEY));
+  if (Array.isArray(storedMenus)) {
+    quickMenus = storedMenus.filter(menu =>
+      typeof menu?.title === "string" && typeof menu?.body === "string");
+  }
+} catch {
+  // 文案功能在瀏覽器停用儲存時仍可使用。
+}
+
+function updateQuickCopyPreview() {
+  const isMenu = quickCopyMode === "menu";
+  const index = $("quickMenuSelect").value;
+  const menu = index === "" ? undefined : quickMenus[Number(index)];
+  $("quickMenuTitle").value = menu?.title || "";
+  $("quickCopyBody").value = isMenu ? menu?.body || "" : WELCOME_TEXTS[Number($("quickWelcomeSelect").value)].body;
+  $("quickCopyBody").placeholder = isMenu ? "貼上推薦品項、價格或其他說明" : "";
+  $("quickDeleteMenu").hidden = !isMenu || !menu;
+}
+
+function refreshQuickMenus(index = "") {
+  const select = $("quickMenuSelect");
+  select.replaceChildren(new Option("＋ 新增推薦菜單", ""));
+  quickMenus.forEach((menu, position) => select.add(new Option(menu.title, position)));
+  select.value = String(index);
+  updateQuickCopyPreview();
+}
+
+function switchQuickCopy(mode) {
+  const isMenu = mode === "menu";
+  quickCopyMode = mode;
+  $("quickWelcomeTab").setAttribute("aria-pressed", String(!isMenu));
+  $("quickMenuTab").setAttribute("aria-pressed", String(isMenu));
+  $("quickWelcomeFields").hidden = isMenu;
+  ["quickMenuFields", "quickSaveMenu", "quickMenuHelp"].forEach(id => {
+    $(id).hidden = !isMenu;
+  });
+  $("quickCopyButton").textContent = isMenu ? "📋 複製推薦菜單" : "📋 複製歡迎詞";
+  updateQuickCopyPreview();
+}
+
+function persistQuickMenus(message) {
+  try {
+    localStorage.setItem(QUICK_MENU_KEY, JSON.stringify(quickMenus));
+    toast(message);
+  } catch {
+    toast("瀏覽器無法儲存，目前僅保留在此頁");
+  }
+}
+
+function saveQuickMenu() {
+  const title = val("quickMenuTitle");
+  const body = val("quickCopyBody");
+  if (!title || !body) {
+    toast("請填寫菜單名稱與內容");
+    $(title ? "quickCopyBody" : "quickMenuTitle").focus();
+    return;
+  }
+  const selected = val("quickMenuSelect");
+  const index = selected === "" ? quickMenus.length : Number(selected);
+  quickMenus[index] = { title, body };
+  persistQuickMenus("菜單已儲存");
+  refreshQuickMenus(index);
+}
+
+function deleteQuickMenu() {
+  const selected = val("quickMenuSelect");
+  if (selected === "" || !confirm("確定刪除這份菜單？")) return;
+  quickMenus.splice(Number(selected), 1);
+  persistQuickMenus("菜單已刪除");
+  refreshQuickMenus();
+}
+
+async function copyQuickMessage() {
+  const body = $("quickCopyBody").value;
+  if (!body.trim()) {
+    toast("請先輸入要複製的文字");
+    return;
+  }
+  if (await copyText(body)) {
+    toast(quickCopyMode === "menu" ? "推薦菜單已複製" : "歡迎詞已複製");
+  } else {
+    $("quickCopyBody").select();
+    toast("無法自動複製，文字已選取");
+  }
+}
+
+WELCOME_TEXTS.forEach((item, index) => {
+  $("quickWelcomeSelect").add(new Option(`${item.emoji} ${item.title}`, index));
+});
+$("quickWelcomeTab").addEventListener("click", () => switchQuickCopy("welcome"));
+$("quickMenuTab").addEventListener("click", () => switchQuickCopy("menu"));
+$("quickWelcomeSelect").addEventListener("change", updateQuickCopyPreview);
+$("quickMenuSelect").addEventListener("change", updateQuickCopyPreview);
+$("quickCopyButton").addEventListener("click", copyQuickMessage);
+$("quickSaveMenu").addEventListener("click", saveQuickMenu);
+$("quickDeleteMenu").addEventListener("click", deleteQuickMenu);
+refreshQuickMenus();
+
 </script>
 <script src="address-assistant.js"></script>
 <script src="delivery-output.js"></script>
