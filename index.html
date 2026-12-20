@@ -127,12 +127,14 @@ textarea {
   margin-bottom: 15px;
 }
 
-.mode-card h2 {
+.mode-card h2,
+.mode-card .mode-title {
   font-size: 21px;
   margin: 0 0 9px;
 }
 
-.mode-card p {
+.mode-card p,
+.mode-card .mode-description {
   color: #888;
   line-height: 1.65;
   font-size: 13px;
@@ -605,7 +607,16 @@ label {
 }
 
 .quick-copy-launch {
-  margin-top: 18px;
+  font: inherit;
+  color: inherit;
+}
+
+.quick-copy-launch span {
+  display: block;
+}
+
+.quick-copy-launch .mode-title {
+  font-weight: 700;
 }
 
 .quick-copy-tabs,
@@ -678,13 +689,16 @@ label {
       <div class="mode-card" onclick="openDeliveryInfo()">
         <div class="mode-icon">🛵</div>
         <h2>外送資訊小工具</h2>
-        <p>整理 배민 地址與韓文 요청사항</p>
+        <p>整理外送地址與韓文備註</p>
       </div>
 
+      <button class="mode-card quick-copy-launch" type="button" onclick="showScreen('quickCopyScreen')">
+        <span class="mode-icon" aria-hidden="true">📋</span>
+        <span class="mode-title">常用文案</span>
+        <span class="mode-description">預覽與複製歡迎詞、推薦菜單</span>
+      </button>
+
     </div>
-    <button class="secondary quick-copy-launch" type="button" onclick="showScreen('quickCopyScreen')">
-      📋 常用文案・歡迎詞與推薦菜單
-    </button>
   </div>
 </section>
 
@@ -1286,6 +1300,7 @@ label {
   已複製
 </div>
 
+<script src="menu-items.js"></script>
 <script>
 let currentMode = "";
 
@@ -3141,7 +3156,7 @@ const WELCOME_TEXTS = [
 
 我們目前有提供以下韓國代訂服務：
 
-🇰🇷 韓國外送代訂｜배달의민족・Coupang Eats・요기요
+🇰🇷 韓國外送代訂｜Coupang Eats・요기요
 🛍️ 韓國網站代訂｜韓國購物網站／品牌官網／購物平台
 📞 韓國電話預約代訂｜餐廳、美容美髮等店家
 
@@ -3251,19 +3266,30 @@ try {
 
 function updateQuickCopyPreview() {
   const isMenu = quickCopyMode === "menu";
-  const index = $("quickMenuSelect").value;
-  const menu = index === "" ? undefined : quickMenus[Number(index)];
+  const selected = $("quickMenuSelect").value;
+  const isPreset = selected.startsWith("preset-");
+  const menu = isPreset ? MENU_ITEMS[Number(selected.slice(7))] :
+    selected === "" ? undefined : quickMenus[Number(selected)];
   $("quickMenuTitle").value = menu?.title || "";
   $("quickCopyBody").value = isMenu ? menu?.body || "" : WELCOME_TEXTS[Number($("quickWelcomeSelect").value)].body;
   $("quickCopyBody").placeholder = isMenu ? "貼上推薦品項、價格或其他說明" : "";
-  $("quickDeleteMenu").hidden = !isMenu || !menu;
+  $("quickDeleteMenu").hidden = !isMenu || isPreset || !menu;
+  $("quickSaveMenu").textContent = isPreset ? "另存菜單" : "儲存菜單";
 }
 
-function refreshQuickMenus(index = "") {
+function refreshQuickMenus(selected = "preset-0") {
   const select = $("quickMenuSelect");
-  select.replaceChildren(new Option("＋ 新增推薦菜單", ""));
-  quickMenus.forEach((menu, position) => select.add(new Option(menu.title, position)));
-  select.value = String(index);
+  const presets = document.createElement("optgroup");
+  presets.label = "推薦菜單";
+  MENU_ITEMS.forEach((menu, index) => presets.append(new Option(menu.title, `preset-${index}`)));
+  select.replaceChildren(presets, new Option("＋ 新增推薦菜單", ""));
+  if (quickMenus.length) {
+    const saved = document.createElement("optgroup");
+    saved.label = "我的菜單";
+    quickMenus.forEach((menu, index) => saved.append(new Option(menu.title, index)));
+    select.append(saved);
+  }
+  select.value = String(selected);
   updateQuickCopyPreview();
 }
 
@@ -3298,7 +3324,7 @@ function saveQuickMenu() {
     return;
   }
   const selected = val("quickMenuSelect");
-  const index = selected === "" ? quickMenus.length : Number(selected);
+  const index = selected === "" || selected.startsWith("preset-") ? quickMenus.length : Number(selected);
   quickMenus[index] = { title, body };
   persistQuickMenus("菜單已儲存");
   refreshQuickMenus(index);
@@ -3306,7 +3332,7 @@ function saveQuickMenu() {
 
 function deleteQuickMenu() {
   const selected = val("quickMenuSelect");
-  if (selected === "" || !confirm("確定刪除這份菜單？")) return;
+  if (selected === "" || selected.startsWith("preset-") || !confirm("確定刪除這份菜單？")) return;
   quickMenus.splice(Number(selected), 1);
   persistQuickMenus("菜單已刪除");
   refreshQuickMenus();
